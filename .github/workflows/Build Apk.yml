@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: 2. Unzip Project Files
-        run: unzip -o CardLink_Android_Project-v69.3.zip
+        run: unzip -o CardLink_Android_Project-v70.zip
 
       - name: 3. Set up JDK 17
         uses: actions/setup-java@v5
