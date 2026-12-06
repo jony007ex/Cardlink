@@ -17,13 +17,13 @@ jobs:
         uses: actions/checkout@v6
 
       - name: 2. Unzip Project Files
-        run: unzip -o CardLink_Android_Project-v71.zip
+        run: unzip -o CardLink_Android_Project-v71.1.zip
 
-      - name: 3. Set up JDK 17
+      - name: 3. Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: 4. Setup Gradle 9.9.3
         uses: gradle/actions/setup-gradle@v6
