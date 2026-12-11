@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: 2. Unzip Project Files
-        run: unzip -o CardLink_Android_Project-v74.zip
+        run: unzip -o CardLink_Android_Project-v74.1.zip
 
       - name: 3. Set up JDK 21
         uses: actions/setup-java@v5
@@ -41,14 +41,14 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 --decode > cardlink-release.jks
 
-      - name: 6. Build Signed Release APK
+      - name: 6. Run Unit Tests & Build Signed Release APK
         env:
           CARDLINK_KEYSTORE_PATH: cardlink-release.jks
           CARDLINK_KEYSTORE_PASSWORD: ${{ secrets.CARDLINK_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           CARDLINK_KEY_ALIAS: ${{ secrets.CARDLINK_KEY_ALIAS || secrets.KEY_ALIAS }}
           CARDLINK_KEY_PASSWORD: ${{ secrets.CARDLINK_KEY_PASSWORD || secrets.KEY_PASSWORD }}
           CARDLINK_RELEASE_CERT_SHA256: ${{ secrets.CARDLINK_RELEASE_CERT_SHA256 }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: 7. Verify APK Signing Fingerprint
         run: |
