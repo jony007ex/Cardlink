@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: 2. Unzip Project Files
-        run: unzip -o CardLink_Android_Project-v75.1.zip
+        run: unzip -o CardLink_Android_Project-v76.zip
 
       - name: 3. Set up JDK 21
         uses: actions/setup-java@v5
@@ -41,8 +41,7 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 --decode > cardlink-release.jks
 
-     
-      - name: 6. Run Unit Tests & Build Signed Release APK
+      - name: 6. Run Unit Tests & Build Signed Split Release APKs
         env:
           CARDLINK_KEYSTORE_PATH: cardlink-release.jks
           CARDLINK_KEYSTORE_PASSWORD: ${{ secrets.CARDLINK_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
@@ -50,24 +49,27 @@ jobs:
           CARDLINK_KEY_PASSWORD: ${{ secrets.CARDLINK_KEY_PASSWORD || secrets.KEY_PASSWORD }}
           CARDLINK_RELEASE_CERT_SHA256: ${{ secrets.CARDLINK_RELEASE_CERT_SHA256 }}
         run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
-      
-      - name: 7. Verify APK Signing Fingerprint
+
+      - name: 7. Verify Split APK Signing Fingerprints & Sizes
         run: |
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "::error::Signed release APK not found at $APK_PATH"
+          APKS=$(find app/build/outputs/apk/release -maxdepth 1 -name "*-release.apk" | sort)
+          if [ -z "$APKS" ]; then
+            echo "::error::No signed release APKs found in app/build/outputs/apk/release"
             exit 1
           fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK_PATH"
-          else
-            keytool -printcert -jarfile "$APK_PATH"
-          fi
+          for APK_PATH in $APKS; do
+            echo "=== Verifying $APK_PATH ($(du -h "$APK_PATH" | cut -f1)) ==="
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs "$APK_PATH"
+            else
+              keytool -printcert -jarfile "$APK_PATH"
+            fi
+          done
 
-      - name: 8. Upload Signed Release APK Artifact
+      - name: 8. Upload Signed Split Release APKs
         uses: actions/upload-artifact@v6
         with:
-          name: CardLink-Signed-Release-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: CardLink-Signed-Release-APKs
+          path: app/build/outputs/apk/release/*-release.apk
           retention-days: 30
