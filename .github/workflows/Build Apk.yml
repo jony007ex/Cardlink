@@ -48,8 +48,10 @@ jobs:
           CARDLINK_KEY_ALIAS: ${{ secrets.CARDLINK_KEY_ALIAS || secrets.KEY_ALIAS }}
           CARDLINK_KEY_PASSWORD: ${{ secrets.CARDLINK_KEY_PASSWORD || secrets.KEY_PASSWORD }}
           CARDLINK_RELEASE_CERT_SHA256: ${{ secrets.CARDLINK_RELEASE_CERT_SHA256 }}
-        run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
-
+        run: |
+          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace || \
+          gradle testDebugUnitTest assembleRelease --no-daemon --refresh-dependencies --stacktrace
+          
       - name: 7. Verify Split APK Signing Fingerprints & Sizes
         run: |
           APKS=$(find app/build/outputs/apk/release -maxdepth 1 -name "*-release.apk" | sort)
