@@ -42,28 +42,30 @@ jobs:
         with:
           gradle-version: '9.9.3'
 
-      - name: 5. Decode Release Keystore & Write signing.properties
+      - name: 5. Decode Release Keystore & Write keystore.properties
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KS_B64: ${{ secrets.CARDLINK_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.CARDLINK_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.CARDLINK_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.CARDLINK_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "${KEYSTORE_BASE64:-}" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > app/cardlink-release.jks
-            cat <<EOF > signing.properties
-          storeFile=cardlink-release.jks
-          storePassword=${KEYSTORE_PASSWORD}
-          keyAlias=${KEY_ALIAS}
-          keyPassword=${KEY_PASSWORD}
-          EOF
-            echo "Release keystore configured."
-          else
-            echo "WARNING: KEYSTORE_BASE64 secret not set; building unsigned release."
+          if [ -z "${KS_B64:-}" ]; then
+            echo "ERROR: Neither CARDLINK_KEYSTORE_BASE64 nor KEYSTORE_BASE64 secret is set."
+            exit 1
           fi
+          echo "$KS_B64" | base64 --decode > cardlink-release.jks
+          cat <<EOF > keystore.properties
+          storeFile=cardlink-release.jks
+          storePassword=${KS_PASS}
+          keyAlias=${KS_ALIAS}
+          keyPassword=${KS_KEY_PASS}
+          EOF
+          echo "Release keystore & keystore.properties configured at repository root."
 
       - name: 6. Run Unit Tests & Build Signed Split Release APKs
+        env:
+          CARDLINK_RELEASE_CERT_SHA256: ${{ secrets.CARDLINK_RELEASE_CERT_SHA256 }}
         run: |
           gradle testDebugUnitTest assembleRelease --stacktrace
 
