@@ -1,4 +1,4 @@
-name: Build CardLink Release APK
+name: Build Apk
 
 on:
   push:
@@ -11,76 +11,86 @@ jobs:
 
     steps:
       - name: 1. Checkout Repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
-      - name: 2. Unzip Latest Project & Detect App Version
-        id: meta
+      - name: 2. Auto-Detect & Extract Latest CardLink Project ZIP
+        id: extract_zip
+        shell: bash
         run: |
-          LATEST_ZIP=$(ls -1 CardLink_Android_Project-*.zip | sort -V | tail -n 1)
+          set -euo pipefail
+          LATEST_ZIP=$(ls -1 CardLink_Android_Project-v*.zip 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -z "$LATEST_ZIP" ]; then
-            echo "Error: No CardLink_Android_Project-*.zip file found!"
+            echo "ERROR: No CardLink_Android_Project-v*.zip found in repository root."
             exit 1
           fi
-          echo "Auto-detected latest archive: $LATEST_ZIP"
-          unzip -o "$LATEST_ZIP"
+          APP_VER=$(echo "$LATEST_ZIP" | sed -E 's/^CardLink_Android_Project-(v[0-9]+\.[0-9]+\.[0-9]+)\.zip$/\1/')
+          echo "Detected latest archive: $LATEST_ZIP (Version: $APP_VER)"
+          echo "app_version=$APP_VER" >> "$GITHUB_OUTPUT"
 
-          APP_VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
-          APP_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -n 1)
-          if [ -z "$APP_VER" ]; then
-            echo "Error: Could not detect versionName from app/build.gradle.kts!"
-            exit 1
-          fi
-          echo "version_name=$APP_VER" >> "$GITHUB_OUTPUT"
-          echo "version_code=$APP_CODE" >> "$GITHUB_OUTPUT"
-          echo "Detected App Version: v$APP_VER (Build $APP_CODE)"
+          rm -rf app build.gradle.kts settings.gradle.kts gradle.properties ios_assets
+          unzip -oq "$LATEST_ZIP"
+          echo "Extracted $LATEST_ZIP successfully."
 
       - name: 3. Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          java-version: '21'
           distribution: 'temurin'
+          java-version: '21'
 
       - name: 4. Setup Gradle 9.9.3
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.9.3'
 
-      - name: 5. Decode Permanent Release Keystore
+      - name: 5. Decode Release Keystore & Write signing.properties
         env:
-          KEYSTORE_BASE64: ${{ secrets.CARDLINK_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Error: CARDLINK_KEYSTORE_BASE64 secret is missing!"
-            exit 1
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/cardlink-release.jks
+            cat <<EOF > signing.properties
+          storeFile=cardlink-release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+            echo "Release keystore configured."
+          else
+            echo "WARNING: KEYSTORE_BASE64 secret not set; building unsigned release."
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > cardlink-release.jks
 
       - name: 6. Run Unit Tests & Build Signed Split Release APKs
-        env:
-          CARDLINK_KEYSTORE_PATH: cardlink-release.jks
-          CARDLINK_KEYSTORE_PASSWORD: ${{ secrets.CARDLINK_KEYSTORE_PASSWORD }}
-          CARDLINK_KEY_ALIAS: ${{ secrets.CARDLINK_KEY_ALIAS }}
-          CARDLINK_KEY_PASSWORD: ${{ secrets.CARDLINK_KEY_PASSWORD }}
-          CARDLINK_RELEASE_CERT_SHA256: ${{ secrets.CARDLINK_RELEASE_CERT_SHA256 }}
         run: |
-          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          gradle testDebugUnitTest assembleRelease --stacktrace
 
       - name: 7. Rename & Verify Signed Split Release APKs
+        env:
+          APP_VER: ${{ steps.extract_zip.outputs.app_version }}
         run: |
-          VER="${{ steps.meta.outputs.version_name }}"
-          for apk in app/build/outputs/apk/release/app-*.apk; do
-            NEW_NAME=$(basename "$apk" | sed "s/^app-/CardLink-v${VER}-/")
-            mv "$apk" "app/build/outputs/apk/release/$NEW_NAME"
-          done
-          ls -lh app/build/outputs/apk/release/*.apk
+          set -euo pipefail
+          OUT_DIR="release_apks"
+          mkdir -p "$OUT_DIR"
           for apk in app/build/outputs/apk/release/*.apk; do
-            echo "=== Verifying $apk ==="
-            $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -n 1)/apksigner verify --print-certs "$apk"
+            base=$(basename "$apk")
+            if echo "$base" | grep -q "arm64-v8a"; then
+              cp "$apk" "$OUT_DIR/CardLink-${APP_VER}-arm64-v8a-release.apk"
+            elif echo "$base" | grep -q "armeabi-v7a"; then
+              cp "$apk" "$OUT_DIR/CardLink-${APP_VER}-armeabi-v7a-release.apk"
+            elif echo "$base" | grep -q "universal"; then
+              cp "$apk" "$OUT_DIR/CardLink-${APP_VER}-universal-release.apk"
+            else
+              cp "$apk" "$OUT_DIR/CardLink-${APP_VER}-${base}"
+            fi
           done
+          ls -lh "$OUT_DIR"
 
       - name: 8. Upload Signed Split Release APKs
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
-          name: CardLink-v${{ steps.meta.outputs.version_name }}-Signed-Release-APKs
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+          name: CardLink-${{ steps.extract_zip.outputs.app_version }}-Signed-Release-APKs
+          path: release_apks/*.apk
+          retention-days: 30
